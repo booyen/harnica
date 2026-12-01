@@ -61,9 +61,9 @@ Already have a big codebase with your own `AGENTS.md`, `CLAUDE.md`, `.claude/set
 Neither Claude Code nor Antigravity exposes your subscription rate-limit meter to local scripts, so Harnica protects you with **two layers of safety**:
 
 1. **Every-turn checkpointing (`Stop` hook):** Because Harnica updates `STATUS.md` at the end of *every* turn that changes code, your handoff is already up to date even if you hit a sudden usage cap mid-session.
-2. **Automatic emergency snapshots:**
-   - **Claude Code (`PreCompact` hook):** Right before Claude compacts a full context window, Harnica automatically writes an `[auto-snapshot: pre-compact]` entry to `STATUS.md` listing your uncommitted files.
-   - **Antigravity (`MAX_TOKEN_BUDGET_EXCEEDED` / `MAX_INVOCATIONS`):** If a run hits its token or step limit before updating `STATUS.md`, Harnica automatically writes an `[auto-snapshot]` entry with your modified files before exiting.
+2. **Automatic emergency snapshots (zero AI tokens used):**
+   - **Claude Code (`PreCompact` + `SessionEnd` hooks):** Right before context compaction—or when you exit Claude Code after hitting a 5-hour/weekly usage cap—Harnica automatically writes an `[auto-snapshot]` entry to `STATUS.md` listing your uncommitted files.
+   - **Antigravity (`MAX_TOKEN_BUDGET_EXCEEDED`, `MAX_INVOCATIONS`, `ERROR`):** If a run hits its token limit, step limit, or aborts with a quota/API error before updating `STATUS.md`, Harnica automatically writes an `[auto-snapshot]` entry with your modified files before exiting.
 
 ---
 

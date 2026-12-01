@@ -19,8 +19,8 @@
 - Tests: `npm test` (4/4 passing, including `PreCompact` and `MAX_TOKEN_BUDGET_EXCEEDED` auto-snapshots).
 
 ## Recent Session Log (Max 5 — newest first)
+- `2026-12-01 12:40 [antigravity]` — Added auto-snapshot on Antigravity `ERROR` and Claude Code `SessionEnd` (`hook end`) with tests (`npm test` 4/4); pushed to `main`.
 - `2026-12-01 12:30 [antigravity]` — Added `init --repo`, `PreCompact` + token-limit auto-snapshots, friendly README, bumped to `0.2.0`, and split `website` branch (`npm test` 4/4).
 - `2026-12-01 12:22 [antigravity]` — Expanded `README.md` with complete usage guide, walkthrough, `STATUS.md` structure, shared skills, and solo vs. team Git tips; pushed to GitHub.
 - `2026-12-01 12:09 [antigravity]` — Built Astro static SEO landing page in `site/` and deployed to Cloudflare Pages (`https://harnica.pages.dev`); root `npm test` passes (3/3).
 - `2026-12-01 12:01 [antigravity]` — Refined description, expanded npm/GitHub keywords, polished `README.md` with badges, and added `.github/FUNDING.yml` template.
-- `2026-12-01 11:49 [antigravity]` — Created public GitHub repo `booyen/harnica`, bumped to `0.1.1` to publish updated npm metadata & description.

@@ -5,15 +5,15 @@ import path from 'node:path';
 export const STATUS_FRESHNESS_MS = 3 * 60 * 1000;
 const MAX_LOG_ENTRIES = 5;
 
-const LIMIT_TERMINATION_REASONS = new Set([
+const AUTO_SNAPSHOT_TERMINATION_REASONS = new Set([
   'MAX_INVOCATIONS',
   'MAX_FORCED_INVOCATIONS',
   'MAX_TOKEN_BUDGET_EXCEEDED',
+  'ERROR',
 ]);
 
 const ALLOWED_ANTIGRAVITY_STOP_REASONS = new Set([
-  ...LIMIT_TERMINATION_REASONS,
-  'ERROR',
+  ...AUTO_SNAPSHOT_TERMINATION_REASONS,
   'USER_CANCELED',
   'TERMINAL_STEP_TYPE',
   'TERMINAL_CUSTOM_HOOK',
@@ -321,6 +321,29 @@ export function handleHookPreCompact({
 }
 
 /**
+ * Handles Claude Code's `SessionEnd` hook (fires when the CLI session exits, e.g. after a usage cap).
+ * Automatically snapshots uncommitted files to `STATUS.md` if it has not been updated recently.
+ * @param {{ harness?: 'claude' | 'antigravity', input?: Record<string, any>, fallbackCwd?: string, nowMs?: number }} options
+ * @returns {number} Exit code
+ */
+export function handleHookEnd({
+  harness = 'claude',
+  input = {},
+  fallbackCwd = process.cwd(),
+  nowMs = Date.now(),
+}) {
+  const projectRoot = resolveProjectRoot(input, fallbackCwd);
+  const changedFiles = detectChangedFiles(projectRoot);
+  if (changedFiles.length > 0 && !isStatusRecentlyUpdated(projectRoot, STATUS_FRESHNESS_MS, nowMs)) {
+    const reason = typeof input?.reason === 'string' && input.reason.trim()
+      ? `session-end:${input.reason.trim().slice(0, 32)}`
+      : 'session-end';
+    appendAutoSnapshot(projectRoot, harness, reason, changedFiles, nowMs);
+  }
+  return 0;
+}
+
+/**
  * Handles the `Stop` hook for Claude Code or Antigravity.
  * @param {{ harness: 'claude' | 'antigravity', input?: Record<string, any>, stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream, fallbackCwd?: string, nowMs?: number }} options
  * @returns {number} Exit code
@@ -347,7 +370,7 @@ export function handleHookStop({
   if (harness === 'antigravity') {
     if (
       typeof input?.terminationReason === 'string' &&
-      LIMIT_TERMINATION_REASONS.has(input.terminationReason)
+      AUTO_SNAPSHOT_TERMINATION_REASONS.has(input.terminationReason)
     ) {
       const changedFiles = detectChangedFiles(projectRoot);
       if (

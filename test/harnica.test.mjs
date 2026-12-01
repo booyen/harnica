@@ -85,6 +85,10 @@ test('harnica init scaffolds all files, symlink, and dual hooks idempotently', (
     claudeSettings.hooks.PreCompact[0].hooks[0].command,
     'npx -y harnica hook precompact --harness claude',
   );
+  assert.equal(
+    claudeSettings.hooks.SessionEnd[0].hooks[0].command,
+    'npx -y harnica hook end --harness claude',
+  );
 
   // Verify Antigravity hooks.json
   const agyHooks = JSON.parse(readFileSync(path.join(dir, '.agents', 'hooks.json'), 'utf8'));
@@ -269,7 +273,33 @@ test('auto-snapshot saves uncommitted changes on Claude PreCompact and Antigravi
   const statusAfterLimit = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
   assert.match(statusAfterLimit, /\[auto-snapshot: max-token-budget-exceeded\]/);
 
-  // 3. Invalid --repo format fails cleanly
+  // 3. Antigravity ERROR (e.g. quota/429 abort) writes [auto-snapshot: error]
+  utimesSync(path.join(dir, 'STATUS.md'), tenMinAgo, tenMinAgo);
+  const agyError = runCli(['hook', 'stop', '--harness', 'antigravity'], {
+    cwd: path.join(dir, '.agents'),
+    input: JSON.stringify({
+      cwd: dir,
+      continuationActive: false,
+      terminationReason: 'ERROR',
+      error: '429 rate limit exceeded',
+    }),
+  });
+  assert.equal(agyError.status, 0);
+  assert.deepEqual(JSON.parse(agyError.stdout), {});
+  const statusAfterError = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
+  assert.match(statusAfterError, /\[auto-snapshot: error\]/);
+
+  // 4. Claude SessionEnd writes [auto-snapshot: session-end]
+  utimesSync(path.join(dir, 'STATUS.md'), tenMinAgo, tenMinAgo);
+  const claudeEnd = runCli(['hook', 'end', '--harness', 'claude'], {
+    cwd: dir,
+    input: JSON.stringify({ cwd: dir, reason: 'prompt_input_exit' }),
+  });
+  assert.equal(claudeEnd.status, 0);
+  const statusAfterEnd = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
+  assert.match(statusAfterEnd, /\[auto-snapshot: session-end:prompt_input_exit\]/);
+
+  // 5. Invalid --repo format fails cleanly
   const badRepo = runCli(['init', '--repo', 'not-a-valid-slug']);
   assert.equal(badRepo.status, 1);
   assert.match(badRepo.stderr, /owner\/name/);

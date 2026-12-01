@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   getGitStatusShort,
+  handleHookEnd,
   handleHookPreCompact,
   handleHookStart,
   handleHookStop,
@@ -54,7 +55,7 @@ Usage:
   harnica status [--dir <path>]                       Show STATUS.md, git status, and health checks
   harnica log "<message>" [--harness <name>]          Prepend a rolling session log entry (max 5)
   harnica sync [--dir <path>] [--cmd <command>]       Verify and repair cross-harness wiring
-  harnica hook <start|stop|precompact> --harness <claude|antigravity>
+  harnica hook <start|stop|precompact|end> --harness <claude|antigravity>
 
 Options:
   --dir <path>         Target project root (default: current directory)
@@ -222,6 +223,7 @@ function ensureClaudeSettings(projectRoot, hookCmd) {
     ['SessionStart', 'start'],
     ['Stop', 'stop'],
     ['PreCompact', 'precompact'],
+    ['SessionEnd', 'end'],
   ]) {
     const list = Array.isArray(settings.hooks[eventName]) ? settings.hooks[eventName] : [];
     const desiredGroup = {
@@ -496,8 +498,13 @@ function cmdInitRemoteRepo(repoSlug, hookCmd, branchName = 'chore/add-harnica') 
 }
 
 async function cmdHook(subcommand, harness) {
-  if (subcommand !== 'start' && subcommand !== 'stop' && subcommand !== 'precompact') {
-    console.error('Error: `harnica hook` expects "start", "stop", or "precompact".');
+  if (
+    subcommand !== 'start' &&
+    subcommand !== 'stop' &&
+    subcommand !== 'precompact' &&
+    subcommand !== 'end'
+  ) {
+    console.error('Error: `harnica hook` expects "start", "stop", "precompact", or "end".');
     return 1;
   }
   if (harness !== 'claude' && harness !== 'antigravity') {
@@ -511,6 +518,9 @@ async function cmdHook(subcommand, harness) {
   }
   if (subcommand === 'precompact') {
     return handleHookPreCompact({ harness, input });
+  }
+  if (subcommand === 'end') {
+    return handleHookEnd({ harness, input });
   }
   return handleHookStop({ harness, input });
 }
