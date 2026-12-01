@@ -1,7 +1,7 @@
 {
   "name": "harnica",
   "version": "0.1.1",
-  "description": "Switch seamlessly between Claude and Antigravity without losing your place, notes, or progress.",
+  "description": "Switch between Claude and Antigravity without losing your place, notes, or progress. Zero-dependency AI handoff CLI.",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
@@ -32,14 +32,18 @@
     "claude-code",
     "claude-desktop",
     "antigravity",
+    "ai",
     "ai-agents",
     "ai-coding",
+    "agent-skills",
+    "cli",
     "handoff",
     "context",
     "memory",
     "workflow",
+    "productivity",
     "hooks",
-    "skills"
+    "developer-tools"
   ],
   "license": "MIT"
 }
