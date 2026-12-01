@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  detectChangedFiles,
   getGitStatusShort,
   handleHookEnd,
   handleHookPreCompact,
@@ -50,11 +51,14 @@ function printHelp() {
   console.log(`harnica v${PACKAGE_JSON.version} — Cross-harness continuity for Claude Code & Antigravity
 
 Usage:
-  harnica init [--dir <path>] [--cmd <command>]       Scaffold Harnica in a local project
+  harnica init [--dir <path>] [--cmd <cmd>] [--private] [--cursor]
+                                                      Scaffold Harnica in a local project
   harnica init --repo <owner/name> [--branch <name>]  Open a PR adding Harnica to a GitHub repo
   harnica status [--dir <path>]                       Show STATUS.md, git status, and health checks
   harnica log "<message>" [--harness <name>]          Prepend a rolling session log entry (max 5)
-  harnica sync [--dir <path>] [--cmd <command>]       Verify and repair cross-harness wiring
+  harnica handoff [--dir <path>] [--no-copy]          Print & copy handoff prompt for web AI chats
+  harnica doctor [--dir <path>]                       Verify Node, Git, hooks, symlinks, and STATUS.md
+  harnica sync [--dir <path>] [--cmd <cmd>]           Verify and repair cross-harness wiring
   harnica hook <start|stop|precompact|end> --harness <claude|antigravity>
 
 Options:
@@ -62,6 +66,9 @@ Options:
   --repo <owner/name>  Initialize a remote GitHub repo via PR (requires gh CLI)
   --branch <name>      Branch name for --repo PR (default: "chore/add-harnica")
   --cmd <command>      Hook command prefix (default: "npx -y harnica")
+  --private            Exclude STATUS.md locally via .git/info/exclude (for team repos)
+  --cursor             Also write .cursor/rules/harnica.mdc (auto-enabled if .cursor/ exists)
+  --no-copy            Print handoff to stdout without copying to clipboard
   --harness <name>     Harness identifier ("claude" or "antigravity")
   -h, --help           Show this help message
   -v, --version        Show version`);
@@ -192,14 +199,113 @@ function ensureUnifiedSkills(projectRoot) {
   }
 }
 
+function tryGit(projectRoot, args) {
+  try {
+    return execFileSync('git', args, {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
+function buildSmartStatusMd(projectRoot) {
+  const branch = tryGit(projectRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const lastCommit = tryGit(projectRoot, ['log', '-1', '--pretty=%s']);
+  const changed = detectChangedFiles(projectRoot);
+
+  if (!branch && !lastCommit && changed.length === 0) {
+    return readFileSync(STATUS_TEMPLATE_PATH, 'utf8');
+  }
+
+  const branchLabel = branch || 'current branch';
+  const taskLine = lastCommit
+    ? `Continue work on \`${branchLabel}\` (latest commit: ${lastCommit})`
+    : `Continue work on \`${branchLabel}\``;
+
+  const stateParts = [`Branch \`${branchLabel}\``];
+  if (changed.length > 0) {
+    const preview = changed.slice(0, 5).join(', ');
+    const extra = changed.length > 5 ? ` (+${changed.length - 5} more)` : '';
+    stateParts.push(`uncommitted changes: ${preview}${extra}`);
+  } else {
+    stateParts.push('working tree clean');
+  }
+
+  return [
+    '# Project Status & Handoff',
+    '',
+    '> Read at session start. Update before ending any turn that modifies code, plans, or blockers.',
+    '> Keep under 80 lines (last 5 log entries only).',
+    '',
+    '## Now',
+    `- **Task:** ${taskLine}`,
+    `- **State:** ${stateParts.join('; ')}`,
+    '- **Blockers:** None',
+    '',
+    '## Next',
+    '- [ ] Confirm next concrete step and update `## Now`',
+    '',
+    '## Working Context',
+    '- Shared rules live in `AGENTS.md` (linked via `CLAUDE.md`); skills live in `.agents/skills/`.',
+    '',
+    '## Recent Session Log (Max 5 — newest first)',
+    `- \`${formatLocalTimestamp()} [harnica]\` — Initialized Harnica on \`${branchLabel}\`${lastCommit ? ` (last commit: ${lastCommit})` : ''}.`,
+    '',
+  ].join('\n');
+}
+
 function ensureStatusMd(projectRoot) {
   const statusPath = path.join(projectRoot, 'STATUS.md');
   if (existsSync(statusPath)) {
     return 'unchanged';
   }
-  const template = readFileSync(STATUS_TEMPLATE_PATH, 'utf8');
-  writeFileSync(statusPath, template, 'utf8');
+  const content = buildSmartStatusMd(projectRoot);
+  writeFileSync(statusPath, content, 'utf8');
   return 'created';
+}
+
+function ensurePrivateExclude(projectRoot) {
+  const gitDir = tryGit(projectRoot, ['rev-parse', '--git-dir']);
+  if (!gitDir) {
+    return 'skipped (not a git repo)';
+  }
+  const excludePath = path.resolve(projectRoot, gitDir, 'info', 'exclude');
+  mkdirSync(path.dirname(excludePath), { recursive: true });
+  const existing = existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : '';
+  const lines = existing.split(/\r?\n/).map((l) => l.trim());
+  if (lines.includes('STATUS.md')) {
+    return 'unchanged';
+  }
+  const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
+  writeFileSync(excludePath, `${existing}${prefix}# Harnica private handoff\nSTATUS.md\n`, 'utf8');
+  return 'added STATUS.md';
+}
+
+function ensureCursorRule(projectRoot, forceCursor) {
+  const cursorDir = path.join(projectRoot, '.cursor');
+  if (!forceCursor && !existsSync(cursorDir)) {
+    return null;
+  }
+  const rulePath = path.join(cursorDir, 'rules', 'harnica.mdc');
+  mkdirSync(path.dirname(rulePath), { recursive: true });
+  const ruleContent = [
+    '---',
+    'description: Cross-harness continuity with STATUS.md (Harnica)',
+    'alwaysApply: true',
+    '---',
+    '',
+    'Read `STATUS.md` and `AGENTS.md` in the project root at the start of a task.',
+    'Before finishing any turn that modifies code, plans, or blockers, update `STATUS.md` (keep under 80 lines, max 5 entries in `## Recent Session Log`, newest first).',
+    '',
+  ].join('\n');
+  if (existsSync(rulePath) && readFileSync(rulePath, 'utf8') === ruleContent) {
+    return 'unchanged';
+  }
+  writeFileSync(rulePath, ruleContent, 'utf8');
+  return 'configured';
 }
 
 function isHarnicaClaudeHookGroup(group, eventSubcommand) {
@@ -317,7 +423,7 @@ function detectDefaultHarness() {
   return 'agent';
 }
 
-function cmdInit(projectRoot, hookCmd) {
+function cmdInit(projectRoot, hookCmd, { isPrivate = false, withCursor = false } = {}) {
   const results = {
     agentsMd: upsertAgentsBlock(projectRoot),
     claudeMd: ensureClaudeMd(projectRoot),
@@ -325,6 +431,8 @@ function cmdInit(projectRoot, hookCmd) {
     statusMd: ensureStatusMd(projectRoot),
     claudeSettings: ensureClaudeSettings(projectRoot, hookCmd),
     antigravityHooks: ensureAntigravityHooks(projectRoot, hookCmd),
+    privateExclude: isPrivate ? ensurePrivateExclude(projectRoot) : null,
+    cursorRule: ensureCursorRule(projectRoot, withCursor),
   };
 
   console.log(`Harnica initialized in ${projectRoot}:`);
@@ -335,7 +443,156 @@ function cmdInit(projectRoot, hookCmd) {
   console.log(`  - STATUS.md: ${results.statusMd}`);
   console.log(`  - .claude/settings.json: ${results.claudeSettings}`);
   console.log(`  - .agents/hooks.json: ${results.antigravityHooks}`);
+  if (results.privateExclude) {
+    console.log(`  - .git/info/exclude (private mode): ${results.privateExclude}`);
+  }
+  if (results.cursorRule) {
+    console.log(`  - .cursor/rules/harnica.mdc: ${results.cursorRule}`);
+  }
   return 0;
+}
+
+function copyToClipboard(text) {
+  const candidates =
+    process.platform === 'darwin'
+      ? [['pbcopy', []]]
+      : process.platform === 'win32'
+        ? [['clip', []]]
+        : [
+            ['wl-copy', []],
+            ['xclip', ['-selection', 'clipboard']],
+            ['xsel', ['--clipboard', '--input']],
+          ];
+
+  for (const [cmd, args] of candidates) {
+    const res = spawnSync(cmd, args, { input: text, encoding: 'utf8' });
+    if (!res.error && res.status === 0) {
+      return cmd;
+    }
+  }
+  return null;
+}
+
+function cmdHandoff(projectRoot, { copy = true } = {}) {
+  const statusPath = path.join(projectRoot, 'STATUS.md');
+  const sections = ['Continue this task using the current Harnica project handoff below.'];
+
+  if (existsSync(statusPath)) {
+    sections.push(readFileSync(statusPath, 'utf8').trim());
+  } else {
+    sections.push('STATUS.md not found in project root. Run `harnica init` first.');
+  }
+
+  const gitStatus = getGitStatusShort(projectRoot);
+  if (gitStatus) {
+    sections.push('## Git Status\n```text\n' + gitStatus + '\n```');
+  }
+
+  const diffStat = tryGit(projectRoot, ['diff', '--stat']);
+  if (diffStat) {
+    sections.push('## Uncommitted Diff Stat\n```text\n' + diffStat + '\n```');
+  }
+
+  const payload = `${sections.join('\n\n')}\n`;
+  process.stdout.write(payload);
+
+  if (copy) {
+    const tool = copyToClipboard(payload);
+    if (tool) {
+      console.error(`\nCopied handoff prompt to clipboard (via ${tool}).`);
+    } else {
+      console.error('\nNote: clipboard utility not available; printed handoff to stdout.');
+    }
+  }
+  return 0;
+}
+
+function cmdDoctor(projectRoot) {
+  const checks = [];
+  const add = (ok, label, detail = '') => checks.push({ ok, label, detail });
+
+  // 1. Node >= 20
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  add(nodeMajor >= 20, `Node.js ${process.versions.node}`, nodeMajor >= 20 ? '' : 'requires >= 20');
+
+  // 2. Git repository
+  const inGit = Boolean(tryGit(projectRoot, ['rev-parse', '--git-dir']));
+  add(inGit, 'Git repository', inGit ? '' : 'run `git init` for change detection');
+
+  // 3. AGENTS.md block
+  const agentsPath = path.join(projectRoot, 'AGENTS.md');
+  const agentsText = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf8') : '';
+  const hasAgentsBlock =
+    agentsText.includes('<!-- harnica:start -->') && agentsText.includes('<!-- harnica:end -->');
+  add(hasAgentsBlock, 'AGENTS.md continuity block', hasAgentsBlock ? '' : 'run `harnica sync`');
+
+  // 4. CLAUDE.md
+  const claudeOk = existsSync(path.join(projectRoot, 'CLAUDE.md'));
+  add(claudeOk, 'CLAUDE.md', claudeOk ? '' : 'missing');
+
+  // 5. Skill
+  const skillOk = existsSync(path.join(projectRoot, '.agents', 'skills', 'harnica', 'SKILL.md'));
+  add(skillOk, '.agents/skills/harnica/SKILL.md', skillOk ? '' : 'run `harnica sync`');
+
+  // 6. Symlink
+  let symlinkOk = false;
+  try {
+    const p = path.join(projectRoot, '.claude', 'skills');
+    symlinkOk = lstatSync(p).isSymbolicLink() && readlinkSync(p) === path.join('..', '.agents', 'skills');
+  } catch {
+    symlinkOk = false;
+  }
+  add(symlinkOk, '.claude/skills -> ../.agents/skills symlink', symlinkOk ? '' : 'run `harnica sync`');
+
+  // 7. Claude hooks
+  let claudeHooksOk = false;
+  try {
+    const s = readJsonFile(path.join(projectRoot, '.claude', 'settings.json'));
+    claudeHooksOk = Boolean(
+      s?.hooks?.SessionStart?.length &&
+        s?.hooks?.Stop?.length &&
+        s?.hooks?.PreCompact?.length &&
+        s?.hooks?.SessionEnd?.length,
+    );
+  } catch {
+    claudeHooksOk = false;
+  }
+  add(
+    claudeHooksOk,
+    '.claude/settings.json hooks (SessionStart, Stop, PreCompact, SessionEnd)',
+    claudeHooksOk ? '' : 'run `harnica sync`',
+  );
+
+  // 8. Antigravity hooks
+  let agyHooksOk = false;
+  try {
+    const h = readJsonFile(path.join(projectRoot, '.agents', 'hooks.json'));
+    agyHooksOk = Boolean(h?.harnica?.SessionStart?.length && h?.harnica?.Stop?.length);
+  } catch {
+    agyHooksOk = false;
+  }
+  add(agyHooksOk, '.agents/hooks.json hooks (SessionStart, Stop)', agyHooksOk ? '' : 'run `harnica sync`');
+
+  // 9. STATUS.md health
+  const health = inspectStatusHealth(projectRoot);
+  const statusOk = health.exists && health.warnings.length === 0;
+  add(
+    statusOk,
+    `STATUS.md (${health.lines}/${MAX_STATUS_LINES} lines, ${health.logEntries}/${MAX_LOG_ENTRIES} logs)`,
+    health.warnings.join('; '),
+  );
+
+  console.log(`Harnica doctor (${projectRoot}):`);
+  for (const c of checks) {
+    const icon = c.ok ? '✓' : '✗';
+    console.log(`  ${icon} ${c.label}${c.detail ? ` — ${c.detail}` : ''}`);
+  }
+
+  const failed = checks.filter((c) => !c.ok).length;
+  console.log(
+    failed === 0 ? '\nAll checks passed.' : `\n${failed} check(s) need attention. Run \`harnica sync\` to repair.`,
+  );
+  return failed === 0 ? 0 : 1;
 }
 
 function cmdStatus(projectRoot) {
@@ -417,8 +674,8 @@ function cmdLog(projectRoot, message, harness) {
   return 0;
 }
 
-function cmdSync(projectRoot, hookCmd) {
-  cmdInit(projectRoot, hookCmd);
+function cmdSync(projectRoot, hookCmd, opts = {}) {
+  cmdInit(projectRoot, hookCmd, opts);
   const health = inspectStatusHealth(projectRoot);
   if (health.warnings.length > 0) {
     console.log('\nHealth warnings:');
@@ -542,22 +799,31 @@ async function main() {
   const projectRoot = path.resolve(typeof flags.dir === 'string' ? flags.dir : process.cwd());
   const hookCmd = typeof flags.cmd === 'string' ? flags.cmd : 'npx -y harnica';
 
+  const initOpts = {
+    isPrivate: Boolean(flags.private),
+    withCursor: Boolean(flags.cursor),
+  };
+
   switch (command) {
     case 'init':
       if (typeof flags.repo === 'string') {
         const branch = typeof flags.branch === 'string' ? flags.branch : 'chore/add-harnica';
         return cmdInitRemoteRepo(flags.repo, hookCmd, branch);
       }
-      return cmdInit(projectRoot, hookCmd);
+      return cmdInit(projectRoot, hookCmd, initOpts);
     case 'status':
       return cmdStatus(projectRoot);
+    case 'handoff':
+      return cmdHandoff(projectRoot, { copy: !flags['no-copy'] });
+    case 'doctor':
+      return cmdDoctor(projectRoot);
     case 'log': {
       const message = positionals.slice(1).join(' ');
       const harness = typeof flags.harness === 'string' ? flags.harness : detectDefaultHarness();
       return cmdLog(projectRoot, message, harness);
     }
     case 'sync':
-      return cmdSync(projectRoot, hookCmd);
+      return cmdSync(projectRoot, hookCmd, initOpts);
     case 'hook':
       return cmdHook(positionals[1], flags.harness);
     default:

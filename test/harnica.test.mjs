@@ -304,3 +304,47 @@ test('auto-snapshot saves uncommitted changes on Claude PreCompact and Antigravi
   assert.equal(badRepo.status, 1);
   assert.match(badRepo.stderr, /owner\/name/);
 });
+
+test('smart STATUS.md pre-fill, --private, --cursor, doctor, and handoff', (t) => {
+  const dir = createTempGitRepo();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // Modify a file before init to verify smart pre-fill picks up branch, commit, and uncommitted files
+  writeFileSync(path.join(dir, 'index.js'), 'export const x = 7;\n', 'utf8');
+
+  const initRes = runCli(['init', '--dir', dir, '--private', '--cursor']);
+  assert.equal(initRes.status, 0, initRes.stderr);
+
+  // 1. Smart STATUS.md pre-fill
+  const status = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
+  assert.match(status, /latest commit: init/);
+  assert.match(status, /uncommitted changes: index\.js/);
+
+  // 2. --private excludes STATUS.md in .git/info/exclude
+  const exclude = readFileSync(path.join(dir, '.git', 'info', 'exclude'), 'utf8');
+  assert.match(exclude, /^STATUS\.md$/m);
+
+  // 3. --cursor creates .cursor/rules/harnica.mdc
+  const cursorRulePath = path.join(dir, '.cursor', 'rules', 'harnica.mdc');
+  assert.ok(existsSync(cursorRulePath));
+  assert.match(readFileSync(cursorRulePath, 'utf8'), /alwaysApply: true/);
+
+  // 4. harnica doctor passes on healthy repo
+  const docOk = runCli(['doctor', '--dir', dir]);
+  assert.equal(docOk.status, 0, docOk.stdout);
+  assert.match(docOk.stdout, /All checks passed\./);
+
+  // 5. harnica handoff --no-copy includes STATUS.md, git status, and diff stat
+  const handoff = runCli(['handoff', '--dir', dir, '--no-copy']);
+  assert.equal(handoff.status, 0, handoff.stderr);
+  assert.match(handoff.stdout, /Continue this task using the current Harnica project handoff/);
+  assert.match(handoff.stdout, /## Git Status/);
+  assert.match(handoff.stdout, /## Uncommitted Diff Stat/);
+  assert.match(handoff.stdout, /index\.js/);
+
+  // 6. harnica doctor fails cleanly when CLAUDE.md is missing
+  rmSync(path.join(dir, 'CLAUDE.md'));
+  const docFail = runCli(['doctor', '--dir', dir]);
+  assert.equal(docFail.status, 1);
+  assert.match(docFail.stdout, /✗ CLAUDE\.md/);
+});

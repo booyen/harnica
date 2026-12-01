@@ -5,9 +5,9 @@
 [![license](https://img.shields.io/npm/l/harnica.svg)](./LICENSE)
 [![zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 
-**Switch between Claude and Antigravity without losing your place, notes, or progress.**
+**Switch between Claude, Antigravity, Cursor, and Codex without losing your place, notes, or progress.**
 
-Ever start building a feature in **Claude Code** or **Claude Desktop**, switch over to **Antigravity** (or hit a usage limit and switch tools), and have to re-explain everything from scratch?
+Ever start building a feature in **Claude Code** or **Claude Desktop**, switch over to **Antigravity** or **Cursor** (or hit a usage limit and switch tools), and have to re-explain everything from scratch?
 
 **Harnica** fixes that in one command. Instead of leaving your progress trapped inside private chat histories, Harnica keeps a tiny, tidy handoff file (`STATUS.md`), shared skills, and automatic hooks right inside your project folder—so every AI assistant picks up exactly where the last one stopped.
 
@@ -22,14 +22,21 @@ Requires Node.js 20+ (zero external dependencies).
 cd /path/to/your-project
 npx harnica init
 ```
+*(When run in an existing Git repo, Harnica automatically pre-fills `STATUS.md` with your current branch, latest commit, and any uncommitted files—no blank placeholders.)*
 
-### 2. Set up a remote GitHub repo without cloning it locally
-If a project only lives on GitHub and you don't want to keep a local copy, Harnica can open a ready-to-merge Pull Request for you (requires [GitHub CLI `gh`](https://cli.github.com/)):
+### 2. Set up a team repo privately (keep `STATUS.md` out of PRs)
+```bash
+npx harnica init --private
+```
+Adds `STATUS.md` to `.git/info/exclude` (local-only Git ignore) so your personal handoffs never show up in shared team commits.
+
+### 3. Set up a remote GitHub repo without cloning it locally
+Opens a ready-to-merge Pull Request adding Harnica to any GitHub repo (requires [GitHub CLI `gh`](https://cli.github.com/)):
 ```bash
 npx harnica init --repo your-username/your-repo
 ```
 
-### 3. Install globally for instant hooks (recommended)
+### 4. Install globally for instant hooks (recommended)
 ```bash
 npm install -g harnica
 cd /path/to/your-project
@@ -52,7 +59,19 @@ Already have a big codebase with your own `AGENTS.md`, `CLAUDE.md`, `.claude/set
 
 1. **You start a session** in Claude Code or Antigravity → Harnica's `SessionStart` hook automatically loads `STATUS.md` and `git status -sb` so the assistant immediately knows what you're working on.
 2. **You edit code and finish a turn** → Harnica's `Stop` hook checks if `STATUS.md` was updated in the last 3 minutes. If not, it gently reminds the assistant to update `STATUS.md` before ending its turn.
-3. **You switch tools mid-task** → Open the same folder in the other assistant and keep going with zero re-explaining.
+3. **You switch tools mid-task** → Open the same folder in Antigravity, Claude Code, Cursor, or Codex and keep going with zero re-explaining.
+4. **Switching to a web AI chat (Claude.ai, ChatGPT, Gemini)?** Run `harnica handoff` to copy `STATUS.md` + `git status` + `git diff --stat` straight to your clipboard and paste it in one click.
+
+---
+
+## Works Across Multiple AI Tools
+
+- **Claude Code:** Automatic `SessionStart`, `Stop`, `PreCompact`, and `SessionEnd` hooks via `.claude/settings.json`, plus `.claude/skills` symlink.
+- **Antigravity:** Automatic `SessionStart` and `Stop` hooks via `.agents/hooks.json`, plus `.agents/skills/` and `AGENTS.md`.
+- **OpenAI Codex:** Natively reads `AGENTS.md` and `.agents/skills/` out of the box.
+- **Cursor:** Automatically writes `.cursor/rules/harnica.mdc` if `.cursor/` exists in your repo (or pass `--cursor` to `harnica init`).
+- **Claude Desktop (Chat Mode):** Paste this 2-line **Project Custom Instruction**:
+  > At the start of every conversation, read `AGENTS.md` and `STATUS.md` in the project root. Before finishing any task that changes files or decisions, update `STATUS.md` following its format.
 
 ---
 
@@ -67,17 +86,9 @@ Neither Claude Code nor Antigravity exposes your subscription rate-limit meter t
 
 ---
 
-## Working on Remote or Cloud-Only Repos
-
-- **Multiple machines / Codespaces / cloud workspaces:** Commit & push `STATUS.md`, `AGENTS.md`, `CLAUDE.md`, `.agents/`, and `.claude/`. Every environment that clones or pulls the repo gets Harnica automatically—just `git push` before switching machines.
-- **Browser-only chats (Claude.ai / Claude Desktop Chat tab):** Local CLI hooks don't run in browser-only mode, **but the memory still works** because `STATUS.md` lives in the repo. Paste this 2-line **Project Custom Instruction**:
-  > At the start of every conversation, read `AGENTS.md` and `STATUS.md` in the project root. Before finishing any task that changes files or decisions, update `STATUS.md` following its format.
-
----
-
 ## Auto-Setup for Every New Project on Your Device
 
-Once you install globally (`npm install -g harnica`), you can make starting new projects effortless with a tiny shell helper in `~/.zshrc` or `~/.bashrc`:
+Once you install globally (`npm install -g harnica`), add this tiny shell helper to `~/.zshrc` or `~/.bashrc`:
 
 ```bash
 newproj() {
@@ -94,7 +105,7 @@ Because Harnica symlinks `.claude/skills -> ../.agents/skills`, any project skil
 ```text
 .agents/skills/<skill-name>/SKILL.md
 ```
-is discovered automatically by **both Antigravity and Claude Code** with zero duplication.
+is discovered automatically by **Antigravity, Claude Code, and Codex** with zero duplication.
 
 ---
 
@@ -102,15 +113,13 @@ is discovered automatically by **both Antigravity and Claude Code** with zero du
 
 | Command | What it does |
 | :--- | :--- |
-| `harnica init [--dir <path>] [--cmd <cmd>]` | Safely set up or update Harnica in a local project |
+| `harnica init [--dir <path>] [--cmd <cmd>] [--private] [--cursor]` | Safely set up or update Harnica in a local project |
 | `harnica init --repo <owner/name>` | Open a PR adding Harnica to a remote GitHub repo |
-| `harnica status [--dir <path>]` | Show `STATUS.md`, `git status -sb`, and line/log health |
+| `harnica handoff [--no-copy]` | Print & copy a ready-to-paste handoff prompt to your clipboard |
+| `harnica doctor` | Run a `✓` / `✗` check on Node, Git, hooks, symlinks, and `STATUS.md` |
+| `harnica status` | Show `STATUS.md`, `git status -sb`, and line/log health |
 | `harnica log "<note>" --harness claude\|antigravity` | Add a timestamped note (automatically keeps newest 5) |
-| `harnica sync [--dir <path>] [--cmd <cmd>]` | Verify and repair hooks, symlinks, and config |
-
-### Solo vs. Team Repos
-- **Solo projects:** Commit `STATUS.md` so your handoff travels across devices.
-- **Team repos (personal handoffs):** Add `STATUS.md` to `.git/info/exclude` (local-only ignore) so it stays private on your machine without showing up in team PRs.
+| `harnica sync` | Verify and repair drifted hooks, symlinks, and config |
 
 ---
 
