@@ -29,8 +29,14 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PACKAGE_ROOT = path.resolve(__dirname, '..');
-const BUNDLED_SKILL_DIR = path.join(PACKAGE_ROOT, 'skills', 'harnica');
-const STATUS_TEMPLATE_PATH = path.join(BUNDLED_SKILL_DIR, 'references', 'status-template.md');
+const BUNDLED_SKILLS_ROOT = path.join(PACKAGE_ROOT, 'skills');
+const BUNDLED_SKILL_NAMES = ['harnica', 'handoff', 'checkpoint', 'harnica-status'];
+const STATUS_TEMPLATE_PATH = path.join(
+  BUNDLED_SKILLS_ROOT,
+  'harnica',
+  'references',
+  'status-template.md',
+);
 const PACKAGE_JSON = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
 
 const MAX_STATUS_LINES = 80;
@@ -206,9 +212,13 @@ function ensureClaudeMd(projectRoot) {
 }
 
 function ensureUnifiedSkills(projectRoot) {
-  const targetSkillDir = path.join(projectRoot, '.agents', 'skills', 'harnica');
-  mkdirSync(path.dirname(targetSkillDir), { recursive: true });
-  cpSync(BUNDLED_SKILL_DIR, targetSkillDir, { recursive: true });
+  const targetSkillsRoot = path.join(projectRoot, '.agents', 'skills');
+  mkdirSync(targetSkillsRoot, { recursive: true });
+  for (const name of BUNDLED_SKILL_NAMES) {
+    cpSync(path.join(BUNDLED_SKILLS_ROOT, name), path.join(targetSkillsRoot, name), {
+      recursive: true,
+    });
+  }
 
   const claudeDir = path.join(projectRoot, '.claude');
   mkdirSync(claudeDir, { recursive: true });
@@ -486,7 +496,7 @@ function cmdInit(
   console.log(`Harnica initialized in ${projectRoot}:`);
   console.log(`  - AGENTS.md: ${results.agentsMd}`);
   console.log(`  - CLAUDE.md: ${results.claudeMd}`);
-  console.log(`  - .agents/skills/harnica: ${results.skills.skill}`);
+  console.log(`  - .agents/skills/ (${BUNDLED_SKILL_NAMES.join(', ')}): ${results.skills.skill}`);
   console.log(`  - .claude/skills -> ../.agents/skills: ${results.skills.symlink}`);
   console.log(`  - STATUS.md: ${results.statusMd}`);
   console.log(`  - .claude/settings.json: ${results.claudeSettings}`);

@@ -99,6 +99,18 @@ Now running `newproj my-next-app` creates the folder, initializes Git, and wires
 
 ---
 
+## Slash Commands (Claude Code, Antigravity & Codex)
+
+`harnica init` automatically installs 3 ready-to-use slash commands in `.agents/skills/` (symlinked at `.claude/skills`):
+
+| Command | What it does |
+| :--- | :--- |
+| **`/handoff`** | Updates `STATUS.md` cleanly and summarizes the exact next steps before you switch tools |
+| **`/checkpoint`** | Quick mid-task save to `STATUS.md` (great right before a usage cap or risky refactor) |
+| **`/harnica-status`** | Shows a 4-bullet status report (task, blockers, uncommitted files, next step) without editing files |
+
+---
+
 ## Shared Skills (Write Once, Use Everywhere)
 
 Because Harnica symlinks `.claude/skills -> ../.agents/skills`, any project skill you save at:

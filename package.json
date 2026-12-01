@@ -1,6 +1,6 @@
 {
   "name": "harnica",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Switch between Claude and Antigravity without losing your place, notes, or progress. Zero-dependency AI handoff CLI.",
   "type": "module",
   "engines": {

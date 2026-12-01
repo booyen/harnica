@@ -57,8 +57,10 @@ test('harnica init scaffolds all files, symlink, and dual hooks idempotently', (
   // Verify CLAUDE.md
   assert.equal(readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8').trim(), '@AGENTS.md');
 
-  // Verify unified skill and symlink
-  assert.ok(existsSync(path.join(dir, '.agents', 'skills', 'harnica', 'SKILL.md')));
+  // Verify unified skills (including slash commands) and symlink
+  for (const skillName of ['harnica', 'handoff', 'checkpoint', 'harnica-status']) {
+    assert.ok(existsSync(path.join(dir, '.agents', 'skills', skillName, 'SKILL.md')));
+  }
   assert.ok(
     existsSync(path.join(dir, '.agents', 'skills', 'harnica', 'references', 'status-template.md')),
   );
