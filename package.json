@@ -1,0 +1,45 @@
+{
+  "name": "harnica",
+  "version": "0.1.0",
+  "description": "Switch seamlessly between Claude and Antigravity without losing your place, notes, or progress.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "harnica": "src/cli.mjs"
+  },
+  "files": [
+    "src/",
+    "skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/booyen/harnica.git"
+  },
+  "homepage": "https://github.com/booyen/harnica#readme",
+  "bugs": {
+    "url": "https://github.com/booyen/harnica/issues"
+  },
+  "author": "booyen",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "claude-desktop",
+    "antigravity",
+    "ai-agents",
+    "ai-coding",
+    "handoff",
+    "context",
+    "memory",
+    "workflow",
+    "hooks",
+    "skills"
+  ],
+  "license": "MIT"
+}
