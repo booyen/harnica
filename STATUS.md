@@ -19,8 +19,8 @@
 - npm package: `https://www.npmjs.com/package/harnica` (account `shahril_aidi`).
 
 ## Recent Session Log (Max 5 — newest first)
+- `2026-12-01 12:22 [antigravity]` — Expanded `README.md` with complete usage guide, walkthrough, `STATUS.md` structure, shared skills, and solo vs. team Git tips; pushed to GitHub.
 - `2026-12-01 12:09 [antigravity]` — Built Astro static SEO landing page in `site/` and deployed to Cloudflare Pages (`https://harnica.pages.dev`); root `npm test` passes (3/3).
 - `2026-12-01 12:01 [antigravity]` — Refined description, expanded npm/GitHub keywords, polished `README.md` with badges, and added `.github/FUNDING.yml` template.
 - `2026-12-01 11:49 [antigravity]` — Created public GitHub repo `booyen/harnica`, bumped to `0.1.1` to publish updated npm metadata & description.
 - `2026-12-01 11:47 [antigravity]` — Added GitHub repo metadata and npm keywords to `package.json`; preparing public GitHub + npm release.
-- `2026-12-01 11:38 [antigravity]` — Simplified npm package description and README intro to plain, non-technical language.
