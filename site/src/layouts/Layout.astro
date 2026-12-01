@@ -1,0 +1,164 @@
+---
+interface Props {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  faqSchema?: Array<{ question: string; answer: string }>;
+}
+
+const {
+  title,
+  description,
+  canonicalPath = '/',
+  faqSchema = [],
+} = Astro.props;
+
+const canonicalURL = new URL(canonicalPath, Astro.site ?? 'https://harnica.pages.dev');
+
+const softwareJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Harnica',
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'macOS, Linux, Windows',
+  softwareVersion: '0.1.1',
+  license: 'https://opensource.org/licenses/MIT',
+  url: canonicalURL.toString(),
+  downloadUrl: 'https://www.npmjs.com/package/harnica',
+  codeRepository: 'https://github.com/booyen/harnica',
+  description,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+
+const faqJsonLd =
+  faqSchema.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqSchema.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      }
+    : null;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta
+      name="keywords"
+      content="Harnica, Claude Code, Claude Desktop, Antigravity, AI coding handoff, cross-harness continuity, STATUS.md, AGENTS.md, AI developer tools"
+    />
+    <link rel="canonical" href={canonicalURL} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#FAF9F6" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Harnica" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalURL} />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+
+    <!-- Fonts: editorial serif display + clean sans body + JetBrains Mono for CLI -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data for SEO & Answer Engines -->
+    <script type="application/ld+json" set:html={JSON.stringify(softwareJsonLd)} />
+    {faqJsonLd && <script type="application/ld+json" set:html={JSON.stringify(faqJsonLd)} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --surface-subtle: #f3f1eb;
+    --ink: #141413;
+    --ink-muted: #57534e;
+    --ink-faint: #78716c;
+    --border: #e5e2d9;
+    --accent: #c85a32;
+    --accent-hover: #ad4925;
+    --code-bg: #18181b;
+    --code-ink: #f4f4f5;
+    --code-muted: #a1a1aa;
+    --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: clamp(16px, 1.1vw, 17px);
+    line-height: 1.45;
+    font-feature-settings: 'kern' 1, 'liga' 1;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    color: var(--ink);
+    hyphens: none;
+    page-break-after: avoid;
+  }
+
+  p {
+    margin: 0;
+    max-width: 65ch;
+  }
+
+  a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  code,
+  pre {
+    font-family: var(--font-mono);
+  }
+</style>
