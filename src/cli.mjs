@@ -68,6 +68,7 @@ Options:
   --cmd <command>      Hook command prefix (default: "npx -y harnica")
   --private            Exclude STATUS.md locally via .git/info/exclude (for team repos)
   --cursor             Also write .cursor/rules/harnica.mdc (auto-enabled if .cursor/ exists)
+  --force              Allow running init/sync in home or root directory
   --no-copy            Print handoff to stdout without copying to clipboard
   --harness <name>     Harness identifier ("claude" or "antigravity")
   -h, --help           Show this help message
@@ -118,7 +119,47 @@ function readJsonFile(filePath) {
   if (!raw) {
     return {};
   }
-  return JSON.parse(raw);
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Expected a JSON object in ${filePath}`);
+    }
+    return parsed;
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON in ${filePath}: ${err instanceof Error ? err.message : String(err)}. Fix the syntax and re-run.`,
+    );
+  }
+}
+
+function assertValidDirectory(dirPath) {
+  if (!existsSync(dirPath)) {
+    throw new Error(`Directory does not exist: ${dirPath}`);
+  }
+  const stat = lstatSync(dirPath);
+  if (!stat.isDirectory()) {
+    throw new Error(`Path is not a directory: ${dirPath}`);
+  }
+}
+
+function assertSafeProjectRoot(projectRoot, force = false) {
+  if (force) return;
+  const resolved = path.resolve(projectRoot);
+  const home = path.resolve(os.homedir());
+  const fsRoot = path.parse(resolved).root;
+
+  if (resolved === home) {
+    throw new Error(
+      `Refusing to initialize Harnica in your home directory (${home}). ` +
+        'cd into a project folder first, or pass --force to override.',
+    );
+  }
+  if (resolved === fsRoot) {
+    throw new Error(
+      `Refusing to initialize Harnica in the filesystem root (${fsRoot}). ` +
+        'cd into a project folder first, or pass --force to override.',
+    );
+  }
 }
 
 function writeJsonFile(filePath, data) {
@@ -423,7 +464,14 @@ function detectDefaultHarness() {
   return 'agent';
 }
 
-function cmdInit(projectRoot, hookCmd, { isPrivate = false, withCursor = false } = {}) {
+function cmdInit(
+  projectRoot,
+  hookCmd,
+  { isPrivate = false, withCursor = false, force = false } = {},
+) {
+  assertValidDirectory(projectRoot);
+  assertSafeProjectRoot(projectRoot, force);
+
   const results = {
     agentsMd: upsertAgentsBlock(projectRoot),
     claudeMd: ensureClaudeMd(projectRoot),
@@ -448,6 +496,9 @@ function cmdInit(projectRoot, hookCmd, { isPrivate = false, withCursor = false }
   }
   if (results.cursorRule) {
     console.log(`  - .cursor/rules/harnica.mdc: ${results.cursorRule}`);
+  }
+  if (!tryGit(projectRoot, ['rev-parse', '--git-dir'])) {
+    console.log('\nTip: This folder is not a Git repo yet. Run `git init` so Stop hooks can detect changed files.');
   }
   return 0;
 }
@@ -536,13 +587,20 @@ function cmdDoctor(projectRoot) {
 
   // 6. Symlink
   let symlinkOk = false;
+  let symlinkDetail = 'run `harnica sync`';
   try {
     const p = path.join(projectRoot, '.claude', 'skills');
-    symlinkOk = lstatSync(p).isSymbolicLink() && readlinkSync(p) === path.join('..', '.agents', 'skills');
+    const stat = lstatSync(p);
+    if (stat.isSymbolicLink()) {
+      symlinkOk = readlinkSync(p) === path.join('..', '.agents', 'skills');
+      if (symlinkOk) symlinkDetail = '';
+    } else {
+      symlinkDetail = 'exists as a real directory (not a symlink to ../.agents/skills)';
+    }
   } catch {
     symlinkOk = false;
   }
-  add(symlinkOk, '.claude/skills -> ../.agents/skills symlink', symlinkOk ? '' : 'run `harnica sync`');
+  add(symlinkOk, '.claude/skills -> ../.agents/skills symlink', symlinkDetail);
 
   // 7. Claude hooks
   let claudeHooksOk = false;
@@ -802,6 +860,7 @@ async function main() {
   const initOpts = {
     isPrivate: Boolean(flags.private),
     withCursor: Boolean(flags.cursor),
+    force: Boolean(flags.force),
   };
 
   switch (command) {
@@ -812,12 +871,16 @@ async function main() {
       }
       return cmdInit(projectRoot, hookCmd, initOpts);
     case 'status':
+      assertValidDirectory(projectRoot);
       return cmdStatus(projectRoot);
     case 'handoff':
+      assertValidDirectory(projectRoot);
       return cmdHandoff(projectRoot, { copy: !flags['no-copy'] });
     case 'doctor':
+      assertValidDirectory(projectRoot);
       return cmdDoctor(projectRoot);
     case 'log': {
+      assertValidDirectory(projectRoot);
       const message = positionals.slice(1).join(' ');
       const harness = typeof flags.harness === 'string' ? flags.harness : detectDefaultHarness();
       return cmdLog(projectRoot, message, harness);
@@ -825,7 +888,16 @@ async function main() {
     case 'sync':
       return cmdSync(projectRoot, hookCmd, initOpts);
     case 'hook':
-      return cmdHook(positionals[1], flags.harness);
+      try {
+        return await cmdHook(positionals[1], flags.harness);
+      } catch (err) {
+        if (flags.harness === 'antigravity') {
+          process.stdout.write('{}\n');
+        } else {
+          console.error(`Harnica hook warning: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        return 0;
+      }
     default:
       console.error(`Unknown command: ${command}\n`);
       printHelp();
@@ -833,5 +905,10 @@ async function main() {
   }
 }
 
-const exitCode = await main();
-process.exit(exitCode);
+try {
+  const exitCode = await main();
+  process.exit(exitCode);
+} catch (err) {
+  console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}

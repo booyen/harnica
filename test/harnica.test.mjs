@@ -348,3 +348,31 @@ test('smart STATUS.md pre-fill, --private, --cursor, doctor, and handoff', (t) =
   assert.equal(docFail.status, 1);
   assert.match(docFail.stdout, /✗ CLAUDE\.md/);
 });
+
+test('safety guards and friendly error handling ($HOME, missing dir, bad JSON, non-git)', (t) => {
+  // 1. Refuse $HOME without --force
+  const homeRes = runCli(['init', '--dir', os.homedir()]);
+  assert.equal(homeRes.status, 1);
+  assert.match(homeRes.stderr, /Refusing to initialize Harnica in your home directory/);
+  assert.doesNotMatch(homeRes.stderr, /at main/);
+
+  // 2. Missing directory fails cleanly
+  const missingRes = runCli(['doctor', '--dir', path.join(os.tmpdir(), 'harnica-does-not-exist-xyz')]);
+  assert.equal(missingRes.status, 1);
+  assert.match(missingRes.stderr, /Directory does not exist/);
+
+  // 3. Non-git folder prints git init tip and handles malformed JSON gracefully
+  const nonGitDir = mkdtempSync(path.join(os.tmpdir(), 'harnica-nongit-'));
+  t.after(() => rmSync(nonGitDir, { recursive: true, force: true }));
+
+  const nonGitRes = runCli(['init', '--dir', nonGitDir]);
+  assert.equal(nonGitRes.status, 0, nonGitRes.stderr);
+  assert.match(nonGitRes.stdout, /not a Git repo yet/);
+
+  // Corrupt .claude/settings.json and verify friendly error (no stack trace)
+  writeFileSync(path.join(nonGitDir, '.claude', 'settings.json'), '{ bad json', 'utf8');
+  const badJsonRes = runCli(['sync', '--dir', nonGitDir]);
+  assert.equal(badJsonRes.status, 1);
+  assert.match(badJsonRes.stderr, /Invalid JSON in/);
+  assert.doesNotMatch(badJsonRes.stderr, /SyntaxError:/);
+});
