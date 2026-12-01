@@ -1,0 +1,16 @@
+{
+  "harnica": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "npx -y harnica hook start --harness antigravity"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "npx -y harnica hook stop --harness antigravity"
+      }
+    ]
+  }
+}

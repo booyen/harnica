@@ -18,8 +18,8 @@
 - `website` branch: Astro static SEO landing page deployed to `https://harnica.pages.dev`.
 
 ## Recent Session Log (Max 5 — newest first)
+- `2026-12-01 13:01 [antigravity]` — Dogfooded `harnica init` inside this repo; `harnica doctor` passes 9/9 and `npm test` passes 5/5.
 - `2026-12-01 12:52 [antigravity]` — Built `handoff` (clipboard), `doctor`, smart `STATUS.md` pre-fill, `--private`, and `--cursor` support with full tests (`npm test` 5/5) and updated `README.md`.
 - `2026-12-01 12:40 [antigravity]` — Added auto-snapshot on Antigravity `ERROR` and Claude Code `SessionEnd` (`hook end`) with tests (`npm test` 4/4); pushed to `main`.
 - `2026-12-01 12:30 [antigravity]` — Added `init --repo`, `PreCompact` + token-limit auto-snapshots, friendly README, bumped to `0.2.0`, and split `website` branch (`npm test` 4/4).
 - `2026-12-01 12:22 [antigravity]` — Expanded `README.md` with complete usage guide, walkthrough, `STATUS.md` structure, shared skills, and solo vs. team Git tips; pushed to GitHub.
-- `2026-12-01 12:09 [antigravity]` — Built Astro static SEO landing page in `site/` and deployed to Cloudflare Pages (`https://harnica.pages.dev`); root `npm test` passes (3/3).
