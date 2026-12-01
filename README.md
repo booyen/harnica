@@ -7,113 +7,94 @@
 
 **Switch between Claude and Antigravity without losing your place, notes, or progress.**
 
-Every AI coding tool keeps its chat history locked inside its own app. When you switch mid-task from **Claude Code / Claude Desktop** to **Antigravity** (or back), the new assistant starts blind.
+Ever start building a feature in **Claude Code** or **Claude Desktop**, switch over to **Antigravity** (or hit a usage limit and switch tools), and have to re-explain everything from scratch?
 
-**Harnica** moves working memory out of private chat history and into your project folder using four lightweight pieces:
-1. **`STATUS.md`** — one short (<80 lines) handoff file with what is happening *right now*.
-2. **`AGENTS.md` + `CLAUDE.md`** — shared project rules (`CLAUDE.md` points to `@AGENTS.md`, zero duplication).
-3. **`.agents/skills/`** (symlinked to **`.claude/skills`**) — one skills directory read by both Antigravity and Claude Code.
-4. **Automatic lifecycle hooks** (`.claude/settings.json` + `.agents/hooks.json`) — both tools automatically read `STATUS.md` on startup and remind themselves to update it before finishing.
+**Harnica** fixes that in one command. Instead of leaving your progress trapped inside private chat histories, Harnica keeps a tiny, tidy handoff file (`STATUS.md`), shared skills, and automatic hooks right inside your project folder—so every AI assistant picks up exactly where the last one stopped.
 
 ---
 
 ## Quick Start
 
-Requires Node.js 20+ (zero runtime dependencies).
+Requires Node.js 20+ (zero external dependencies).
 
-### Option A: Zero-install (easiest)
+### 1. Set up a local project (takes 2 seconds)
 ```bash
 cd /path/to/your-project
 npx harnica init
 ```
 
-### Option B: Faster hooks (recommended for daily use)
-Installing globally removes the 1–2 second `npx` startup overhead on every hook:
+### 2. Set up a remote GitHub repo without cloning it locally
+If a project only lives on GitHub and you don't want to keep a local copy, Harnica can open a ready-to-merge Pull Request for you (requires [GitHub CLI `gh`](https://cli.github.com/)):
+```bash
+npx harnica init --repo your-username/your-repo
+```
+
+### 3. Install globally for instant hooks (recommended)
 ```bash
 npm install -g harnica
 cd /path/to/your-project
 harnica init --cmd harnica
 ```
 
-### What `harnica init` Sets Up (Safely, Non-Destructively)
+---
 
-```text
-your-project/
-├── AGENTS.md                        # Appends a compact Harnica block
-├── CLAUDE.md                        # Created with "@AGENTS.md" (if missing)
-├── STATUS.md                        # Created from template (if missing)
-├── .agents/
-│   ├── hooks.json                   # Antigravity SessionStart + Stop hooks
-│   └── skills/
-│       └── harnica/SKILL.md         # Teaches agents how to use STATUS.md
-└── .claude/
-    ├── settings.json                # Claude Code SessionStart + Stop hooks
-    └── skills -> ../.agents/skills  # Symlink (zero duplication)
+## Safe for Existing & Older Projects
+
+Already have a big codebase with your own `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, or `.agents/hooks.json`? **Harnica will never overwrite your work:**
+- **`AGENTS.md`**: Only appends a small `<!-- harnica:start --> ... <!-- harnica:end -->` block at the bottom (and updates only that block if you re-run `init`).
+- **`CLAUDE.md` & `STATUS.md`**: Only created if they don't already exist.
+- **`.claude/settings.json` & `.agents/hooks.json`**: Safely merges Harnica's hooks alongside your existing settings and hooks.
+- **`.claude/skills`**: Symlinks to `../.agents/skills`, or leaves it untouched if you already have a real folder there.
+
+---
+
+## How It Works Day to Day
+
+1. **You start a session** in Claude Code or Antigravity → Harnica's `SessionStart` hook automatically loads `STATUS.md` and `git status -sb` so the assistant immediately knows what you're working on.
+2. **You edit code and finish a turn** → Harnica's `Stop` hook checks if `STATUS.md` was updated in the last 3 minutes. If not, it gently reminds the assistant to update `STATUS.md` before ending its turn.
+3. **You switch tools mid-task** → Open the same folder in the other assistant and keep going with zero re-explaining.
+
+---
+
+## What Happens When Tokens or Sessions Run Out?
+
+Neither Claude Code nor Antigravity exposes your subscription rate-limit meter to local scripts, so Harnica protects you with **two layers of safety**:
+
+1. **Every-turn checkpointing (`Stop` hook):** Because Harnica updates `STATUS.md` at the end of *every* turn that changes code, your handoff is already up to date even if you hit a sudden usage cap mid-session.
+2. **Automatic emergency snapshots:**
+   - **Claude Code (`PreCompact` hook):** Right before Claude compacts a full context window, Harnica automatically writes an `[auto-snapshot: pre-compact]` entry to `STATUS.md` listing your uncommitted files.
+   - **Antigravity (`MAX_TOKEN_BUDGET_EXCEEDED` / `MAX_INVOCATIONS`):** If a run hits its token or step limit before updating `STATUS.md`, Harnica automatically writes an `[auto-snapshot]` entry with your modified files before exiting.
+
+---
+
+## Working on Remote or Cloud-Only Repos
+
+- **Multiple machines / Codespaces / cloud workspaces:** Commit & push `STATUS.md`, `AGENTS.md`, `CLAUDE.md`, `.agents/`, and `.claude/`. Every environment that clones or pulls the repo gets Harnica automatically—just `git push` before switching machines.
+- **Browser-only chats (Claude.ai / Claude Desktop Chat tab):** Local CLI hooks don't run in browser-only mode, **but the memory still works** because `STATUS.md` lives in the repo. Paste this 2-line **Project Custom Instruction**:
+  > At the start of every conversation, read `AGENTS.md` and `STATUS.md` in the project root. Before finishing any task that changes files or decisions, update `STATUS.md` following its format.
+
+---
+
+## Auto-Setup for Every New Project on Your Device
+
+Once you install globally (`npm install -g harnica`), you can make starting new projects effortless with a tiny shell helper in `~/.zshrc` or `~/.bashrc`:
+
+```bash
+newproj() {
+  mkdir -p "$1" && cd "$1" && git init && harnica init --cmd harnica
+}
 ```
+Now running `newproj my-next-app` creates the folder, initializes Git, and wires up Harnica automatically.
 
 ---
 
-## Day-to-Day Walkthrough (Claude Code ↔ Antigravity)
+## Shared Skills (Write Once, Use Everywhere)
 
-1. **Start in Claude Code:**
-   - The `SessionStart` hook automatically feeds `STATUS.md` + `git status -sb` into the session.
-   - You write code, run tests, and pause mid-feature.
-   - If files changed and `STATUS.md` has not been updated in the last 3 minutes, the `Stop` hook blocks Claude from ending the turn (exit code `2`) until it updates `STATUS.md`.
-2. **Switch to Antigravity mid-task:**
-   - Open the exact same folder in Antigravity.
-   - Antigravity's `SessionStart` hook automatically injects Claude's updated `STATUS.md` + `git status -sb`.
-   - You continue right where you left off with zero re-explaining. When Antigravity finishes editing code, its `Stop` hook enforces the same `STATUS.md` update.
-
----
-
-## How `STATUS.md` Is Structured
-
-```markdown
-## Now
-- **Task:** Implementing JWT login & refresh middleware
-- **State:** Login endpoint works (`src/auth.js`); refresh endpoint pending. Dev server on :3000.
-- **Blockers:** None
-
-## Next
-- [ ] Add refresh token rotation in `src/auth.js`
-- [ ] Run `npm test` and verify expiry edge case
-
-## Working Context
-- Tried storing refresh tokens in localStorage — switched to HttpOnly cookies instead.
-- Key files: `src/auth.js`, `test/auth.test.js`
-
-## Recent Session Log (Max 5 — newest first)
-- `2026-12-01 12:15 [claude]` — Added login route + unit tests; refresh rotation next.
-```
-
-**Two rules to keep handoffs crisp:**
-- Keep `STATUS.md` strictly **under 80 lines**.
-- Keep only the **5 newest log entries** (permanent history stays in Git commits or `DECISIONS.md`).
-
----
-
-## Shared Skills Across Both Harnesses
-
-Because Harnica symlinks `.claude/skills -> ../.agents/skills`, any new project skill you place in:
+Because Harnica symlinks `.claude/skills -> ../.agents/skills`, any project skill you save at:
 ```text
 .agents/skills/<skill-name>/SKILL.md
 ```
-is automatically discovered by **both Antigravity and Claude Code** with zero copying. Include YAML frontmatter with `name` matching the folder name and a `description`:
-
-```markdown
----
-name: deploy-staging
-description: Deploys this app to staging and verifies health checks.
----
-```
-
----
-
-## Using with Claude Desktop (GUI Chat Mode)
-
-Claude Desktop's Chat tab does not execute `.claude/settings.json` hooks. If you use Claude Desktop with Filesystem MCP on the same project folder, paste this 2-line **Project Custom Instruction**:
-
-> At the start of every conversation, read `AGENTS.md` and `STATUS.md` in the project root. Before finishing any task that changes files or decisions, update `STATUS.md` following its format.
+is discovered automatically by **both Antigravity and Claude Code** with zero duplication.
 
 ---
 
@@ -121,14 +102,15 @@ Claude Desktop's Chat tab does not execute `.claude/settings.json` hooks. If you
 
 | Command | What it does |
 | :--- | :--- |
-| `harnica init [--dir <path>] [--cmd <cmd>]` | Idempotently scaffold or update Harnica in a project |
-| `harnica status [--dir <path>]` | Show `STATUS.md`, `git status -sb`, and line/log budget health |
-| `harnica log "<note>" --harness claude\|antigravity` | Prepend a timestamped log entry and trim to the 5 newest |
-| `harnica sync [--dir <path>] [--cmd <cmd>]` | Verify and repair drifted hooks, symlinks, and `AGENTS.md` block |
+| `harnica init [--dir <path>] [--cmd <cmd>]` | Safely set up or update Harnica in a local project |
+| `harnica init --repo <owner/name>` | Open a PR adding Harnica to a remote GitHub repo |
+| `harnica status [--dir <path>]` | Show `STATUS.md`, `git status -sb`, and line/log health |
+| `harnica log "<note>" --harness claude\|antigravity` | Add a timestamped note (automatically keeps newest 5) |
+| `harnica sync [--dir <path>] [--cmd <cmd>]` | Verify and repair hooks, symlinks, and config |
 
 ### Solo vs. Team Repos
-- **Solo projects:** Commit `STATUS.md` to Git so you can switch machines seamlessly too.
-- **Team repos (personal handoffs):** Add `STATUS.md` to `.git/info/exclude` (local-only ignore) so it stays on your machine without appearing in team PRs.
+- **Solo projects:** Commit `STATUS.md` so your handoff travels across devices.
+- **Team repos (personal handoffs):** Add `STATUS.md` to `.git/info/exclude` (local-only ignore) so it stays private on your machine without showing up in team PRs.
 
 ---
 
@@ -137,6 +119,8 @@ Claude Desktop's Chat tab does not execute `.claude/settings.json` hooks. If you
 ```bash
 npm test
 ```
+
+*(The Astro SEO landing page lives on the [`website`](https://github.com/booyen/harnica/tree/website) branch and deploys to [harnica.pages.dev](https://harnica.pages.dev).)*
 
 ## License
 

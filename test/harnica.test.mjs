@@ -81,6 +81,10 @@ test('harnica init scaffolds all files, symlink, and dual hooks idempotently', (
     claudeSettings.hooks.Stop[0].hooks[0].command,
     'npx -y harnica hook stop --harness claude',
   );
+  assert.equal(
+    claudeSettings.hooks.PreCompact[0].hooks[0].command,
+    'npx -y harnica hook precompact --harness claude',
+  );
 
   // Verify Antigravity hooks.json
   const agyHooks = JSON.parse(readFileSync(path.join(dir, '.agents', 'hooks.json'), 'utf8'));
@@ -226,4 +230,47 @@ test('round-trip handoff: Claude edit -> Stop hook enforces STATUS.md -> Antigra
   assert.equal(claudeStart.status, 0);
   assert.match(claudeStart.stdout, /Updated x to 42 in index\.js; verified locally/);
   assert.match(claudeStart.stdout, /M index\.js/);
+});
+
+test('auto-snapshot saves uncommitted changes on Claude PreCompact and Antigravity token limit', (t) => {
+  const dir = createTempGitRepo();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  runCli(['init', '--dir', dir]);
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  execFileSync('git', ['commit', '-q', '-m', 'add harnica'], { cwd: dir });
+
+  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+  utimesSync(path.join(dir, 'STATUS.md'), tenMinAgo, tenMinAgo);
+  writeFileSync(path.join(dir, 'index.js'), 'export const x = 99;\n', 'utf8');
+
+  // 1. Claude PreCompact writes [auto-snapshot: pre-compact]
+  const preCompact = runCli(['hook', 'precompact', '--harness', 'claude'], {
+    cwd: dir,
+    input: JSON.stringify({ cwd: dir }),
+  });
+  assert.equal(preCompact.status, 0);
+  const statusAfterCompact = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
+  assert.match(statusAfterCompact, /\[auto-snapshot: pre-compact\]/);
+  assert.match(statusAfterCompact, /index\.js/);
+
+  // Make stale again and test Antigravity MAX_TOKEN_BUDGET_EXCEEDED
+  utimesSync(path.join(dir, 'STATUS.md'), tenMinAgo, tenMinAgo);
+  const agyLimit = runCli(['hook', 'stop', '--harness', 'antigravity'], {
+    cwd: path.join(dir, '.agents'),
+    input: JSON.stringify({
+      cwd: dir,
+      continuationActive: false,
+      terminationReason: 'MAX_TOKEN_BUDGET_EXCEEDED',
+    }),
+  });
+  assert.equal(agyLimit.status, 0);
+  assert.deepEqual(JSON.parse(agyLimit.stdout), {});
+  const statusAfterLimit = readFileSync(path.join(dir, 'STATUS.md'), 'utf8');
+  assert.match(statusAfterLimit, /\[auto-snapshot: max-token-budget-exceeded\]/);
+
+  // 3. Invalid --repo format fails cleanly
+  const badRepo = runCli(['init', '--repo', 'not-a-valid-slug']);
+  assert.equal(badRepo.status, 1);
+  assert.match(badRepo.stderr, /owner\/name/);
 });

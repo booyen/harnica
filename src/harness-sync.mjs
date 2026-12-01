@@ -1,13 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const STATUS_FRESHNESS_MS = 3 * 60 * 1000;
+const MAX_LOG_ENTRIES = 5;
 
-const ALLOWED_ANTIGRAVITY_STOP_REASONS = new Set([
+const LIMIT_TERMINATION_REASONS = new Set([
   'MAX_INVOCATIONS',
   'MAX_FORCED_INVOCATIONS',
   'MAX_TOKEN_BUDGET_EXCEEDED',
+]);
+
+const ALLOWED_ANTIGRAVITY_STOP_REASONS = new Set([
+  ...LIMIT_TERMINATION_REASONS,
   'ERROR',
   'USER_CANCELED',
   'TERMINAL_STEP_TYPE',
@@ -232,6 +237,89 @@ export function handleHookStart({
   throw new Error(`Unsupported harness "${harness}". Expected "claude" or "antigravity".`);
 }
 
+function formatTimestamp(nowMs = Date.now()) {
+  const date = new Date(nowMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * Prepends a compact auto-snapshot entry to `STATUS.md` when a session hits a token/compaction limit.
+ * @param {string} projectRoot
+ * @param {'claude' | 'antigravity'} harness
+ * @param {string} reason
+ * @param {string[]} changedFiles
+ * @param {number} [nowMs]
+ * @returns {boolean} True if snapshot was written
+ */
+export function appendAutoSnapshot(projectRoot, harness, reason, changedFiles, nowMs = Date.now()) {
+  const statusPath = path.join(projectRoot, 'STATUS.md');
+  if (!existsSync(statusPath) || changedFiles.length === 0) {
+    return false;
+  }
+
+  try {
+    const content = readFileSync(statusPath, 'utf8');
+    const lines = content.split(/\r?\n/);
+    const headingIdx = lines.findIndex((l) => /^##\s+Recent Session Log/i.test(l));
+    const preview = changedFiles.slice(0, 5).join(', ');
+    const extra = changedFiles.length > 5 ? ` (+${changedFiles.length - 5} more)` : '';
+    const entry = `- \`${formatTimestamp(nowMs)} [${harness}]\` — [auto-snapshot: ${reason}] Uncommitted changes: ${preview}${extra}`;
+
+    let updatedLines;
+    if (headingIdx === -1) {
+      updatedLines = [...lines, '', '## Recent Session Log (Max 5 — newest first)', entry];
+    } else {
+      let sectionEnd = lines.length;
+      for (let i = headingIdx + 1; i < lines.length; i++) {
+        if (/^##\s+/.test(lines[i])) {
+          sectionEnd = i;
+          break;
+        }
+      }
+
+      const existingEntries = lines
+        .slice(headingIdx + 1, sectionEnd)
+        .map((l) => l.trimEnd())
+        .filter((l) => /^\s*-\s+/.test(l))
+        .filter((l) => !l.includes('`YYYY-MM-DD HH:MM [antigravity|claude]`'));
+
+      const nextEntries = [entry, ...existingEntries].slice(0, MAX_LOG_ENTRIES);
+      const trailing = lines.slice(sectionEnd);
+      updatedLines = [
+        ...lines.slice(0, headingIdx + 1),
+        ...nextEntries,
+        ...(trailing.length > 0 ? ['', ...trailing] : []),
+      ];
+    }
+
+    writeFileSync(statusPath, `${updatedLines.join('\n').trimEnd()}\n`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Handles Claude Code's `PreCompact` hook (fires before context compaction).
+ * Automatically snapshots uncommitted files to `STATUS.md` if it has not been updated recently.
+ * @param {{ harness: 'claude' | 'antigravity', input?: Record<string, any>, fallbackCwd?: string, nowMs?: number }} options
+ * @returns {number} Exit code
+ */
+export function handleHookPreCompact({
+  harness = 'claude',
+  input = {},
+  fallbackCwd = process.cwd(),
+  nowMs = Date.now(),
+}) {
+  const projectRoot = resolveProjectRoot(input, fallbackCwd);
+  const changedFiles = detectChangedFiles(projectRoot);
+  if (changedFiles.length > 0 && !isStatusRecentlyUpdated(projectRoot, STATUS_FRESHNESS_MS, nowMs)) {
+    appendAutoSnapshot(projectRoot, harness, 'pre-compact', changedFiles, nowMs);
+  }
+  return 0;
+}
+
 /**
  * Handles the `Stop` hook for Claude Code or Antigravity.
  * @param {{ harness: 'claude' | 'antigravity', input?: Record<string, any>, stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream, fallbackCwd?: string, nowMs?: number }} options
@@ -254,7 +342,30 @@ export function handleHookStop({
     return 0;
   }
 
+  const projectRoot = resolveProjectRoot(input, fallbackCwd);
+
   if (harness === 'antigravity') {
+    if (
+      typeof input?.terminationReason === 'string' &&
+      LIMIT_TERMINATION_REASONS.has(input.terminationReason)
+    ) {
+      const changedFiles = detectChangedFiles(projectRoot);
+      if (
+        changedFiles.length > 0 &&
+        !isStatusRecentlyUpdated(projectRoot, STATUS_FRESHNESS_MS, nowMs)
+      ) {
+        appendAutoSnapshot(
+          projectRoot,
+          'antigravity',
+          input.terminationReason.toLowerCase().replace(/_/g, '-'),
+          changedFiles,
+          nowMs,
+        );
+      }
+      stdout.write('{}\n');
+      return 0;
+    }
+
     if (
       input?.continuationActive === true ||
       (typeof input?.terminationReason === 'string' &&
@@ -265,7 +376,6 @@ export function handleHookStop({
     }
   }
 
-  const projectRoot = resolveProjectRoot(input, fallbackCwd);
   const changedFiles = detectChangedFiles(projectRoot);
 
   if (changedFiles.length === 0 || isStatusRecentlyUpdated(projectRoot, STATUS_FRESHNESS_MS, nowMs)) {

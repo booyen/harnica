@@ -1,19 +1,24 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   getGitStatusShort,
+  handleHookPreCompact,
   handleHookStart,
   handleHookStop,
   readStdinJson,
@@ -44,18 +49,21 @@ function printHelp() {
   console.log(`harnica v${PACKAGE_JSON.version} — Cross-harness continuity for Claude Code & Antigravity
 
 Usage:
-  harnica init [--dir <path>] [--cmd <command>]   Scaffold Harnica in a project
-  harnica status [--dir <path>]                   Show STATUS.md, git status, and health checks
-  harnica log "<message>" [--harness <name>]      Prepend a rolling session log entry (max 5)
-  harnica sync [--dir <path>] [--cmd <command>]   Verify and repair cross-harness wiring
-  harnica hook <start|stop> --harness <claude|antigravity>
+  harnica init [--dir <path>] [--cmd <command>]       Scaffold Harnica in a local project
+  harnica init --repo <owner/name> [--branch <name>]  Open a PR adding Harnica to a GitHub repo
+  harnica status [--dir <path>]                       Show STATUS.md, git status, and health checks
+  harnica log "<message>" [--harness <name>]          Prepend a rolling session log entry (max 5)
+  harnica sync [--dir <path>] [--cmd <command>]       Verify and repair cross-harness wiring
+  harnica hook <start|stop|precompact> --harness <claude|antigravity>
 
 Options:
-  --dir <path>       Target project root (default: current directory)
-  --cmd <command>    Hook command prefix (default: "npx -y harnica")
-  --harness <name>   Harness identifier ("claude" or "antigravity")
-  -h, --help         Show this help message
-  -v, --version      Show version`);
+  --dir <path>         Target project root (default: current directory)
+  --repo <owner/name>  Initialize a remote GitHub repo via PR (requires gh CLI)
+  --branch <name>      Branch name for --repo PR (default: "chore/add-harnica")
+  --cmd <command>      Hook command prefix (default: "npx -y harnica")
+  --harness <name>     Harness identifier ("claude" or "antigravity")
+  -h, --help           Show this help message
+  -v, --version        Show version`);
 }
 
 /**
@@ -213,6 +221,7 @@ function ensureClaudeSettings(projectRoot, hookCmd) {
   for (const [eventName, subcommand] of [
     ['SessionStart', 'start'],
     ['Stop', 'stop'],
+    ['PreCompact', 'precompact'],
   ]) {
     const list = Array.isArray(settings.hooks[eventName]) ? settings.hooks[eventName] : [];
     const desiredGroup = {
@@ -420,9 +429,75 @@ function cmdSync(projectRoot, hookCmd) {
   return 0;
 }
 
+function cmdInitRemoteRepo(repoSlug, hookCmd, branchName = 'chore/add-harnica') {
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repoSlug)) {
+    console.error('Error: `--repo` must be in "owner/name" format (e.g., booyen/my-app).');
+    return 1;
+  }
+
+  try {
+    execFileSync('gh', ['--version'], { stdio: 'ignore' });
+  } catch {
+    console.error('Error: GitHub CLI (`gh`) is required for `harnica init --repo`. Install it from https://cli.github.com/');
+    return 1;
+  }
+
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'harnica-remote-'));
+  try {
+    console.log(`Cloning ${repoSlug} into temporary workspace...`);
+    execFileSync('gh', ['repo', 'clone', repoSlug, tmpDir, '--', '--depth', '1'], {
+      stdio: 'inherit',
+    });
+
+    execFileSync('git', ['checkout', '-b', branchName], { cwd: tmpDir, stdio: 'inherit' });
+
+    cmdInit(tmpDir, hookCmd);
+
+    const status = execFileSync('git', ['status', '--porcelain'], {
+      cwd: tmpDir,
+      encoding: 'utf8',
+    }).trim();
+
+    if (!status) {
+      console.log(`Repository ${repoSlug} already has Harnica configured. No PR needed.`);
+      return 0;
+    }
+
+    execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'inherit' });
+    execFileSync('git', ['commit', '-m', 'chore: add Harnica cross-harness continuity'], {
+      cwd: tmpDir,
+      stdio: 'inherit',
+    });
+    execFileSync('git', ['push', '-u', 'origin', branchName], { cwd: tmpDir, stdio: 'inherit' });
+
+    const prBody = [
+      '## Summary',
+      '- Adds [Harnica](https://github.com/booyen/harnica) for seamless cross-harness handoffs between Claude Code, Claude Desktop, and Antigravity.',
+      '- Scaffolds `STATUS.md`, `AGENTS.md` continuity block, `CLAUDE.md`, `.agents/skills/harnica`, `.claude/skills` symlink, and dual lifecycle hooks.',
+    ].join('\n');
+
+    execFileSync(
+      'gh',
+      [
+        'pr',
+        'create',
+        '--title',
+        'chore: add Harnica cross-harness continuity',
+        '--body',
+        prBody,
+      ],
+      { cwd: tmpDir, stdio: 'inherit' },
+    );
+
+    return 0;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 async function cmdHook(subcommand, harness) {
-  if (subcommand !== 'start' && subcommand !== 'stop') {
-    console.error('Error: `harnica hook` expects "start" or "stop".');
+  if (subcommand !== 'start' && subcommand !== 'stop' && subcommand !== 'precompact') {
+    console.error('Error: `harnica hook` expects "start", "stop", or "precompact".');
     return 1;
   }
   if (harness !== 'claude' && harness !== 'antigravity') {
@@ -433,6 +508,9 @@ async function cmdHook(subcommand, harness) {
   const input = await readStdinJson();
   if (subcommand === 'start') {
     return handleHookStart({ harness, input });
+  }
+  if (subcommand === 'precompact') {
+    return handleHookPreCompact({ harness, input });
   }
   return handleHookStop({ harness, input });
 }
@@ -456,6 +534,10 @@ async function main() {
 
   switch (command) {
     case 'init':
+      if (typeof flags.repo === 'string') {
+        const branch = typeof flags.branch === 'string' ? flags.branch : 'chore/add-harnica';
+        return cmdInitRemoteRepo(flags.repo, hookCmd, branch);
+      }
       return cmdInit(projectRoot, hookCmd);
     case 'status':
       return cmdStatus(projectRoot);
