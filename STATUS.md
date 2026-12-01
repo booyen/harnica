@@ -4,9 +4,9 @@
 > Keep under 80 lines (last 5 log entries only).
 
 ## Now
-- **Task:** Completed all `v0.2.0` features (`handoff`, `doctor`, smart `STATUS.md` pre-fill, `--private`, `--cursor`, `init --repo`, `PreCompact`/`SessionEnd`/`ERROR` auto-snapshots)
-- **State:** All 5 test suites pass (`npm test` 5/5); `README.md` and `package.json` updated; ready to push to GitHub and publish `0.2.0` to npm.
-- **Blockers:** `harnica@0.2.0` needs `npm publish --access public` with browser 2FA from user's terminal.
+- **Task:** Ready to publish `harnica@0.3.0` to npm (`0.2.0` already published)
+- **State:** All 5 test suites pass (`npm test` 5/5); bumped `package.json` to `0.3.0` and pushed to `main`.
+- **Blockers:** Waiting for user to run `npm publish --access public` for `0.3.0`.
 
 ## Next
 - [ ] Push `v0.2.0` commit to `booyen/harnica` (`main`)
