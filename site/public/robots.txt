@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://harnica.pages.dev/sitemap-index.xml
